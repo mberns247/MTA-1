@@ -22,11 +22,9 @@ import {
   MAX_ARRIVALS,
 } from "@/lib/transit-options";
 import { getLineBadgeColor } from "@/lib/line-colors";
+import { refreshSecondsAt } from "@/lib/refresh-schedule";
 
 const CONFIG_KEY = "mta-dashboard-config";
-const DEFAULT_REFRESH_SEC = 20;
-const MIN_REFRESH_SEC = 5;
-const MAX_REFRESH_SEC = 120;
 
 const DEFAULT_SLOTS: SlotConfig[] = [
   { type: "subway", optionId: "jz-j30n-0", maxArrivals: 4 },
@@ -67,7 +65,6 @@ export type ThemeMode = "dark" | "light";
 export type VisualMode = "classic" | "8bit" | "80s" | "nature";
 
 type Config = {
-  refreshIntervalSec: number;
   slots: SlotConfig[];
   layout: LayoutType;
   theme: ThemeMode;
@@ -79,7 +76,6 @@ type Config = {
 };
 
 const defaultConfig: Config = {
-  refreshIntervalSec: DEFAULT_REFRESH_SEC,
   slots: DEFAULT_SLOTS,
   layout: "list",
   theme: "dark",
@@ -95,7 +91,7 @@ function loadConfig(): Config {
   try {
     const raw = localStorage.getItem(CONFIG_KEY);
     if (!raw) return defaultConfig;
-    const parsed = JSON.parse(raw) as Partial<Config> & { refreshIntervalMs?: number; subwayStopOverride?: string; theme?: string; largeMode?: boolean; sleepMode?: boolean; sleepStart?: string; sleepEnd?: string };
+    const parsed = JSON.parse(raw) as Partial<Config> & { subwayStopOverride?: string; theme?: string; largeMode?: boolean; sleepMode?: boolean; sleepStart?: string; sleepEnd?: string };
     let slots: SlotConfig[] = defaultConfig.slots;
     if (Array.isArray(parsed.slots) && parsed.slots.length >= MIN_SLOTS) {
       slots = parsed.slots.slice(0, MAX_SLOTS).map((s) => {
@@ -109,12 +105,6 @@ function loadConfig(): Config {
         return { ...base, optionIds: optionIds.length > 0 ? optionIds : undefined };
       });
     }
-    let refreshIntervalSec = defaultConfig.refreshIntervalSec;
-    if (typeof parsed.refreshIntervalSec === "number") {
-      refreshIntervalSec = Math.max(MIN_REFRESH_SEC, Math.min(MAX_REFRESH_SEC, parsed.refreshIntervalSec));
-    } else if (typeof parsed.refreshIntervalMs === "number") {
-      refreshIntervalSec = Math.max(MIN_REFRESH_SEC, Math.min(MAX_REFRESH_SEC, Math.round(parsed.refreshIntervalMs / 1000)));
-    }
     const layout =
       parsed.layout === "grid" || parsed.layout === "list" || parsed.layout === "page"
         ? parsed.layout
@@ -127,7 +117,6 @@ function loadConfig(): Config {
     const sleepStart = validTime(parsed.sleepStart) ? parsed.sleepStart : defaultConfig.sleepStart;
     const sleepEnd = validTime(parsed.sleepEnd) ? parsed.sleepEnd : defaultConfig.sleepEnd;
     return {
-      refreshIntervalSec,
       slots,
       layout,
       theme,
@@ -172,6 +161,7 @@ export default function DashboardPage() {
   const [fetchError, setFetchError] = useState<string | null>(null);
   const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
   const [liveTime, setLiveTime] = useState(() => new Date());
+  const refreshSec = refreshSecondsAt(liveTime);
   const [stationSearch, setStationSearch] = useState<Record<number, string>>({});
   const [stopSearch, setStopSearch] = useState<Record<number, string>>({});
   const [isRefreshing, setIsRefreshing] = useState(false);
@@ -217,10 +207,9 @@ export default function DashboardPage() {
   }, [refresh]);
 
   useEffect(() => {
-    const ms = Math.max(5000, config.refreshIntervalSec * 1000);
-    const id = setInterval(refresh, ms);
+    const id = setInterval(refresh, refreshSec * 1000);
     return () => clearInterval(id);
-  }, [config.refreshIntervalSec, refresh]);
+  }, [refreshSec, refresh]);
 
   useEffect(() => {
     if (typeof window === "undefined") return;
@@ -541,18 +530,8 @@ export default function DashboardPage() {
                   </div>
                 </div>
                 <div className="flex items-center justify-between gap-4 py-5">
-                  <label htmlFor="settings-refresh-interval" className="text-sm font-medium" style={boardStyles.text}>Refresh interval (sec)</label>
-                  <input
-                    id="settings-refresh-interval"
-                    type="number"
-                    min={MIN_REFRESH_SEC}
-                    max={MAX_REFRESH_SEC}
-                    step={1}
-                    value={config.refreshIntervalSec}
-                    onChange={(e) => updateConfig({ refreshIntervalSec: Math.max(MIN_REFRESH_SEC, Math.min(MAX_REFRESH_SEC, parseInt(e.target.value, 10) || DEFAULT_REFRESH_SEC)) })}
-                    className="w-20 rounded border px-2 py-1.5 text-right text-sm focus:outline-none"
-                    style={boardStyles.input}
-                  />
+                  <span className="text-sm font-medium" style={boardStyles.text}>Refreshes every</span>
+                  <span className="text-sm" style={boardStyles.text}>{refreshSec === 60 ? "1 min" : `${refreshSec} sec`}</span>
                 </div>
               </div>
             </div>
